@@ -1,39 +1,122 @@
 # Inventory & Supplier API
 
-An Express and MongoDB REST API for non-profit organizations to manage products, suppliers, locations, inventory, and purchase orders.
+An Express.js and MongoDB REST API for non-profit organizations to manage products, suppliers, storage locations, multi-location inventory, purchase-order lifecycles, and automated low-stock alerts.
 
-## Current status
+## 1. Project Overview & Objectives
 
-Phases 1–8 are complete and verified: authentication and RBAC, Product/Supplier/Location management, Inventory management and aggregation, Purchase-order lifecycle, Automated Low-Stock Alert System, and Phase 8 system testing, security audit, and bug fixes.
+Non-profit and relief organizations frequently manage critical supplies across multiple distribution centers. This API provides a secure, auditable backend to:
+- Track products, suppliers, and storage locations with role-based access control (RBAC).
+- Maintain accurate per-location inventory with atomic, non-negative stock updates.
+- Enforce a structured purchase-order approval and receipt workflow that credits inventory without double-counting.
+- Detect low-stock and out-of-stock conditions automatically via real-time hooks and a scheduled `node-cron` background worker.
 
-## Requirements
+## 2. Main Features
 
-- Node.js 20 or later
-- MongoDB Atlas (required from Phase 2)
+- **Authentication & RBAC**: JWT access tokens, bcrypt password hashing (cost 12), rate-limited auth endpoints, and `admin` / `manager` / `staff` role policies.
+- **Resource Management**: Paginated, searchable CRUD APIs for Products, Suppliers, and Locations with safe deactivation and referential-integrity delete guards.
+- **Inventory & Aggregation**: Unique `{ product, location }` inventory records, atomic `add`/`remove`/`adjust` operations, `$facet` stock summaries, and per-location low-stock detection.
+- **Purchase-Order Lifecycle**: Server-generated order numbers, server-calculated totals, conditional state transitions (`draft → pending_approval → approved → shipped → received` / `cancelled`), and transactional/idempotent stock receipt.
+- **Automated Low-Stock Alerts**: Partial-unique-indexed `StockAlert` records, `critical` (`0`) vs `low` (`> 0` and `<= minimumStockLevel`) severity, automatic resolution on restock, and a `node-cron` background scheduler.
 
-## Setup
+## 3. Technology Stack
+
+- **Runtime & Framework**: Node.js (>=20), Express 5 (`express`)
+- **Database & ODM**: MongoDB, Mongoose 8 (`mongoose`)
+- **Security**: `helmet`, `cors`, `hpp`, `express-mongo-sanitize`, `express-rate-limit`, `bcrypt`, `jsonwebtoken`, `express-validator`
+- **Scheduling**: `node-cron`
+- **Testing**: Jest, Supertest, `mongodb-memory-server`
+
+## 4. Architecture Diagram
+
+```mermaid
+flowchart LR
+  Client["Client / Postman"] --> Express["Express 5 App (Helmet, CORS, HPP, Sanitize)"]
+  Express --> Auth["JWT Auth & RBAC Middleware"]
+  Auth --> Routes["v1 REST Routes"]
+  Routes --> Controllers["Controllers & Validators"]
+  Controllers --> Services["stockAlertService"]
+  Scheduler["node-cron Scheduler"] --> Services
+  Controllers --> MongoDB[("MongoDB / Mongoose")]
+  Services --> MongoDB
+```
+
+## 5. Database Relationship Diagram
+
+```mermaid
+erDiagram
+  USER ||--o{ PURCHASE_ORDER : "creates / approves / receives"
+  USER ||--o{ INVENTORY : "lastUpdatedBy"
+  PRODUCT ||--o{ INVENTORY : "stocked in"
+  LOCATION ||--o{ INVENTORY : "holds"
+  SUPPLIER ||--o{ PURCHASE_ORDER : "fulfills"
+  LOCATION ||--o{ PURCHASE_ORDER : "receives at"
+  PRODUCT ||--o{ STOCK_ALERT : "monitored by"
+  LOCATION ||--o{ STOCK_ALERT : "monitored at"
+```
+
+Key indexes:
+- `User.email` (unique), `Product.SKU` (unique), `PurchaseOrder.orderNumber` (unique)
+- `Inventory`: unique compound index `{ product: 1, location: 1 }`
+- `StockAlert`: partial unique index `{ product: 1, location: 1 }` where `status: 'active'`
+
+## 6. Folder Structure
+
+```text
+postman/
+  Inventory-Supplier-API.postman_collection.json
+  Inventory-Supplier-API.postman_environment.json
+src/
+  config/       Runtime and MongoDB connection configuration
+  controllers/  Route handlers for auth, resources, inventory, purchase orders, and alerts
+  middleware/   Authentication, authorization, error, and 404 handling
+  models/       Mongoose schemas and indexes
+  routes/       HTTP route definitions
+  services/     Shared stock-alert evaluation and node-cron scheduler
+  utils/        AppError, JWT, and pagination/sanitization helpers
+  validators/   express-validator request rules
+  app.js        Express application configuration
+  server.js     HTTP server entry point and graceful shutdown
+tests/          Jest + Supertest integration and unit test suites
+docs/           Development status and screenshot checklist
+```
+
+## 7. Installation & Environment Setup
 
 ```bash
 npm install
 Copy-Item .env.example .env
-npm run dev
 ```
 
-The development health check is available at `GET /api/v1/health`. A valid `MONGODB_URI` is required when starting the server; `app.js` remains database-independent for HTTP tests.
+Configure `.env`:
 
-## Database architecture
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `NODE_ENV` | Runtime environment (`development`, `production`, `test`) | `development` |
+| `PORT` | HTTP server port | `3000` |
+| `MONGODB_URI` | MongoDB / Atlas connection string (required in production & server start) | — |
+| `JWT_SECRET` | Secret key for signing JWTs (required) | — |
+| `JWT_EXPIRES_IN` | JWT expiration window | `1h` |
+| `CORS_ORIGIN` | Allowed CORS origin | `*` |
+| `STOCK_ALERT_CRON` | Cron expression for background stock checks | `*/15 * * * *` |
+| `STOCK_ALERT_SCHEDULER_ENABLED` | Set to `false` to disable background scheduler | `true` |
 
-The server opens MongoDB only from `src/server.js`, using `MONGODB_URI`. It logs connection state without printing passwords, reuses an existing connection, and closes the database connection during `SIGINT`/`SIGTERM` shutdown.
+## 8. Running the Application
 
-`User`, `Product`, `Supplier`, and `Location` are independent collections. `Inventory` references a Product and Location, with a unique compound index so exactly one inventory document represents each product/location pair. `PurchaseOrder` references Supplier, Location, and User records. Its line items are embedded because quantity and unit price are an order-time snapshot; each item references its Product for product identity and later population.
+```bash
+npm run dev    # Development with nodemon
+npm start      # Production start
+```
 
-Indexes: User email and Product SKU are unique; Product category, Supplier email, and PurchaseOrder status are indexed for common lookups; PurchaseOrder order number is unique; and Inventory uses the unique `{ product, location }` compound index. Mongoose creates the indexes when connected to the configured database.
+Health check: `GET /api/v1/health`.
 
-## Authentication and authorization
+## 9. Authentication Guide
 
-Authentication uses bcrypt password hashes and signed JWT access tokens. Set a long, random `JWT_SECRET` and a suitable `JWT_EXPIRES_IN` value (such as `1h`) in `.env`. Every protected request verifies the token, then loads the current active user from MongoDB.
+1. Register a staff account via `POST /api/v1/auth/register` (submitted `role` is ignored; public registration always creates `staff`).
+2. Authenticate via `POST /api/v1/auth/login` to receive a signed JWT.
+3. Pass `Authorization: Bearer <token>` on all protected requests.
+4. Auth routes (`/register` and `/login`) are rate-limited to 20 requests per 15-minute IP window.
 
-## Role-permission matrix
+## 10. Role-Permission Matrix
 
 | Capability | Admin | Manager | Staff |
 | --- | --- | --- | --- |
@@ -51,178 +134,80 @@ Authentication uses bcrypt password hashes and signed JWT access tokens. Set a l
 | Purchase orders (`read`) | Yes | Yes | Yes |
 | Stock alerts (`list`, `summary`, `detail`) | Yes | Yes | Yes |
 
-Public registration always creates a `staff` account and ignores any submitted `role`, preventing privilege escalation. Protected administration endpoints for privileged role assignment belong to a later phase.
+## 11. Complete API Documentation
 
-```http
-POST /api/v1/auth/register
-Content-Type: application/json
+Base URL: `/api/v1`
 
-{ "name": "Nora Volunteer", "email": "nora@example.org", "password": "a-strong-password" }
-```
+### Health & Auth
+- `GET /health` — Service health check
+- `POST /auth/register` — Register staff account
+- `POST /auth/login` — Login and receive JWT
+- `GET /auth/me` — Current authenticated user profile
 
-Registration and login return an access token and safe user data. Use it with `Authorization: Bearer <token>` for `GET /api/v1/auth/me`. Password hashes are never returned. Registration and login are rate-limited to 20 attempts per 15-minute IP window.
+### Products, Suppliers & Locations
+- `POST /products`, `GET /products`, `GET /products/:id`, `PUT /products/:id`, `DELETE /products/:id` (soft deactivate)
+- `POST /suppliers`, `GET /suppliers`, `GET /suppliers/:id`, `PUT /suppliers/:id`, `DELETE /suppliers/:id` (blocked if referenced by a PO)
+- `POST /locations`, `GET /locations`, `GET /locations/:id`, `PUT /locations/:id`, `DELETE /locations/:id` (blocked if referenced by Inventory or PO)
 
-## Resource APIs
+### Inventory & Aggregation
+- `POST /inventory` — Create unique `{ product, location }` inventory record
+- `GET /inventory` — Paginated inventory with `product`, `location`, `stockStatus` (`inStock`/`outOfStock`), and `search` filters
+- `GET /inventory/:id` — Inventory record detail
+- `PATCH /inventory/:id/quantity` — Atomic `add`, `remove`, or signed `adjust` with database-side `quantity >= 0` guard
+- `GET /inventory/summary` — Single `$facet` aggregation returning overall totals, `byLocation`, `byProduct`, and `lowStockProductCount`
+- `GET /inventory/low-stock` — Per-location inventory records where `quantity <= product.minimumStockLevel`
 
-All endpoints below require `Authorization: Bearer <token>`. List responses accept `page` (default `1`), `limit` (default `20`, maximum `100`), `search`, and optional `isActive=true|false` filters. Product lists also accept `category`.
+### Purchase Orders
+- `POST /purchase-orders` — Create draft PO (server-generated `orderNumber` and `totalAmount`)
+- `GET /purchase-orders`, `GET /purchase-orders/:id` — List/filter or view PO details
+- `PATCH /purchase-orders/:id/submit` — `draft → pending_approval`
+- `PATCH /purchase-orders/:id/approve` — `pending_approval → approved` (Admin only)
+- `PATCH /purchase-orders/:id/ship` — `approved → shipped`
+- `PATCH /purchase-orders/:id/receive` — `shipped → received` and credit inventory
+- `PATCH /purchase-orders/:id/cancel` — Cancel `draft`, `pending_approval`, or `approved` PO with `reason`
 
-| Resource | Endpoints | Permissions |
-| --- | --- | --- |
-| Products | `POST/GET /api/v1/products`, `GET/PUT/DELETE /api/v1/products/:id` | Admin: all; Manager: create/read/update; Staff: read |
-| Suppliers | `POST/GET /api/v1/suppliers`, `GET/PUT/DELETE /api/v1/suppliers/:id` | Admin: all; Manager: create/read/update; Staff: read |
-| Locations | `POST/GET /api/v1/locations`, `GET/PUT/DELETE /api/v1/locations/:id` | Admin: all; Manager/Staff: read |
+### Stock Alerts
+- `GET /alerts` — Paginated alerts sorted by `triggeredAt` desc; filters: `product`, `location`, `severity`, `status`
+- `GET /alerts/summary` — `{ total, active, resolved, criticalActive, lowActive }`
+- `GET /alerts/:id` — Alert detail with populated product and location
 
-Product `DELETE` is a safe deactivation (`isActive: false`), retaining its history. Suppliers cannot be deleted while a purchase order references them. Locations cannot be deleted while referenced by inventory or a purchase order. Requests validate identifiers, required fields, emails, phone numbers, SKU uniqueness, and non-negative product stock thresholds.
+## 12. Purchase-Order Lifecycle
 
-## Inventory APIs
+`draft → pending_approval → approved → shipped → received` (or `cancelled` before shipment). Each transition uses conditional atomic updates against the expected prior status. On receipt, replica-set/Atlas deployments run a MongoDB transaction; standalone deployments use an idempotent `receivedPurchaseOrders` marker per inventory record to prevent double-crediting.
 
-All inventory endpoints require authentication. Admin and Manager can create records and change quantities; Staff has read-only access.
+## 13. Inventory Aggregation Explanation
 
-| Endpoint | Purpose |
-| --- | --- |
-| `POST /api/v1/inventory` | Create one product/location inventory record |
-| `GET /api/v1/inventory` | Paginated records; `search` matches product/SKU or location/address; filters: `product`, `location`, `stockStatus` (`inStock` or `outOfStock`) |
-| `GET /api/v1/inventory/:id` | Retrieve a populated inventory record |
-| `PATCH /api/v1/inventory/:id/quantity` | Atomic `add`, `remove`, or signed `adjust` operation |
-| `GET /api/v1/inventory/summary` | Total and location/product aggregate stock summary |
-| `GET /api/v1/inventory/low-stock` | Per-location low-stock records, with pagination and product/location filters |
+`GET /api/v1/inventory/summary` executes a single `Inventory.aggregate()` pipeline with `$match` followed by `$facet` (`overview`, `byLocation`, `byProduct`, `lowStock`), using `$lookup`, `$unwind`, `$group`, `$project`, and `$sort` so totals and per-location/per-product breakdowns are computed in one database round-trip.
 
-Quantity updates use a single atomic `findOneAndUpdate` with a database-side non-negative balance condition. `add` and `remove` accept a positive quantity; `adjust` accepts a non-zero signed quantity. Every update sets `lastUpdated` and `lastUpdatedBy`. The unique `{ product, location }` index prevents duplicate records.
+## 14. Automated Low-Stock Alerts
 
-```http
-PATCH /api/v1/inventory/<inventory-id>/quantity
-Authorization: Bearer <admin-or-manager-token>
-Content-Type: application/json
+- **Severity**: `critical` when `quantity === 0`; `low` when `0 < quantity <= minimumStockLevel`.
+- **Lifecycle**: Created/updated on inventory creation, quantity updates, PO receipt, and scheduled `node-cron` runs; automatically marked `resolved` when stock exceeds `minimumStockLevel` or when a referenced product/location is inactive or deleted.
+- **Scheduler**: Starts only in `server.js` after `connectDatabase()`, never runs under Jest (`NODE_ENV === 'test'`), and logs failures without crashing.
 
-{ "operation": "remove", "quantity": 3 }
-```
-
-`GET /api/v1/inventory/summary` uses one `$facet` aggregation: `$match` applies requested inventory filters, while grouped facets calculate totals, product/location summaries, and the low-stock count. `$lookup` and `$unwind` enrich product and location information before `$group`, `$project`, and `$sort` shape each summary. Low-stock calculations compare each inventory record directly with its product's `minimumStockLevel`; quantities are never incorrectly combined across locations.
-
-## Purchase-order APIs
-
-| Endpoint | Permission | Purpose |
-| --- | --- | --- |
-| `POST /api/v1/purchase-orders` | Admin, Manager | Create a draft order |
-| `GET /api/v1/purchase-orders`, `GET /api/v1/purchase-orders/:id` | All authenticated roles | List or view orders |
-| `PATCH /:id/submit` | Admin, order-owning Manager | `draft → pending_approval` |
-| `PATCH /:id/approve` | Admin | `pending_approval → approved` |
-| `PATCH /:id/ship` | Admin, order-owning Manager | `approved → shipped` |
-| `PATCH /:id/receive` | Admin, order-owning Manager | `shipped → received` and stock receipt |
-| `PATCH /:id/cancel` | Admin, order-owning Manager | Cancels draft, pending, or approved orders |
-
-Lifecycle: `draft → pending_approval → approved → shipped → received`. Cancellation is permitted only before shipment. Every transition is conditionally updated against its expected prior status, which rejects repeated or out-of-order actions. Creation generates the order number and calculates the total from server-validated line items; client `totalAmount` is ignored.
-
-```http
-POST /api/v1/purchase-orders
-Authorization: Bearer <manager-token>
-Content-Type: application/json
-
-{
-  "supplier": "<supplier-id>",
-  "location": "<location-id>",
-  "items": [
-    { "product": "<product-id>", "quantity": 10, "unitPrice": 3.25 }
-  ]
-}
-```
-
-Receipt writes the received status, actor, timestamps, and status history and increases inventory at the delivery location. On replica-set/Atlas deployments it uses a MongoDB transaction. Standalone MongoDB cannot support transactions, so the fallback attaches the purchase-order ID to each inventory record before crediting it; retries complete missing work without double-crediting inventory. This is idempotent but is not an all-or-nothing rollback guarantee if a standalone deployment fails mid-receipt.
-
-## Automated low-stock alerts
-
-`StockAlert` stores one active alert per product and location. Its partial unique index (`{ product: 1, location: 1 }` where `status: 'active'`) prevents duplicate active alerts even when concurrent stock updates or scheduler runs race. Alert severity is `critical` at quantity `0`, and `low` when quantity is above `0` but at or below that product’s `minimumStockLevel`. Each location is evaluated independently.
-
-### Alert lifecycle
-
-1. **Triggered (`active`)**: Created when inventory for an active product and location is at or below `minimumStockLevel`.
-2. **Updated (`active`)**: Subsequent stock mutations update `currentQuantity`, `minimumStockLevel`, `severity`, and `lastCheckedAt` on the existing active alert.
-3. **Resolved (`resolved`)**: Automatically marked resolved with `resolvedAt` when stock rises above `minimumStockLevel` (via inventory updates, purchase-order receipt, or scheduled/manual checks) or when a referenced product/location becomes inactive or is deleted. If stock later falls again, a new active alert is created.
-
-Inventory creation, every quantity mutation (`add`, `remove`, `adjust`), and purchase-order receipt call the shared `stockAlertService`.
-
-| Endpoint | Access | Purpose |
-| --- | --- | --- |
-| `GET /api/v1/alerts` | Admin, Manager, Staff | Paginated alerts; filters: `product`, `location`, `severity`, `status` |
-| `GET /api/v1/alerts/summary` | Admin, Manager, Staff | Total, active/resolved, and active-critical counts |
-| `GET /api/v1/alerts/:id` | Admin, Manager, Staff | Alert with product and location details |
-
-The server starts a singleton `node-cron` background check only after a database connection is established. Configure `STOCK_ALERT_CRON` (default: `*/15 * * * *`) and set `STOCK_ALERT_SCHEDULER_ENABLED=false` to disable it. Scheduler failures are logged without crashing the server; it is always disabled under Jest. The exported `checkAllStockAlerts()` service provides a manual trigger for tests or administrative automation.
-
-Example active alert shape:
-
-```json
-{
-  "severity": "critical",
-  "status": "active",
-  "currentQuantity": 0,
-  "minimumStockLevel": 10,
-  "product": { "name": "Rice", "SKU": "RICE-001" },
-  "location": { "name": "Central Store" }
-}
-```
-
-Example product creation:
-
-```http
-POST /api/v1/products
-Authorization: Bearer <admin-or-manager-token>
-Content-Type: application/json
-
-{
-  "name": "Rice",
-  "SKU": "RICE-001",
-  "category": "Food",
-  "unit": "kg",
-  "minimumStockLevel": 10
-}
-```
-
-### Environment variables
-
-| Variable | Purpose |
-| --- | --- |
-| `MONGODB_URI` | MongoDB Atlas connection string; required to start the server |
-| `PORT` | HTTP port (default `3000`) |
-| `NODE_ENV` | Runtime mode |
-| `JWT_SECRET`, `JWT_EXPIRES_IN` | JWT signing secret and token lifetime; required to use authentication |
-| `CORS_ORIGIN` | Allowed CORS origin |
-| `STOCK_ALERT_CRON` | Cron expression for background low-stock checks (default `*/15 * * * *`) |
-| `STOCK_ALERT_SCHEDULER_ENABLED` | Set to `false` to disable the background alert scheduler (default `true`) |
-
-## Project layout
-
-```text
-src/
-  config/       Runtime and MongoDB connection configuration
-  controllers/  Route handlers for auth, resources, inventory, purchase orders, and alerts
-  middleware/   Authentication, authorization, error, and route handling
-  models/       Mongoose schemas and indexes
-  routes/       HTTP route definitions
-  services/     Shared stock-alert evaluation and node-cron scheduler
-  utils/        Error, JWT, and pagination helpers
-  validators/   Request validation rules
-  app.js        Express configuration
-  server.js     HTTP server entry point
-tests/          Automated API tests
-docs/           Project development status
-```
-
-## Security audit and known limitations
-
-- **Request hardening**: `helmet`, `cors`, `hpp`, `express.json({ limit: '10kb' })`, `express.urlencoded({ extended: false, limit: '10kb' })`, and `express-mongo-sanitize` (applied in-place on `req.body`, `req.params`, and `req.query` for Express 5 compatibility) are active.
-- **Mass-assignment protection**: Controllers explicitly whitelist allowed fields when creating or updating records (preventing injection of internal fields such as `receivedPurchaseOrders` on inventory creation).
-- **Dependency advisories (`npm audit`)**:
-  - `npm audit --omit=dev` reports **2 critical** advisories in `mongodb` (`3.3.3 - 7.9.0-dev`, affecting `mongoose@8.24.15` via `mongodb@6.20.0`: `GHSA-qmhq-mh7j-xr7c`, `GHSA-77w5-j825-v4qm`, `GHSA-c5cf-gf4q-92vj`). Resolving them requires upgrading to `mongoose@9.13.6` (a breaking major-version upgrade), which was intentionally deferred pending dedicated Mongoose 9 migration testing.
-  - `npm audit` (including `devDependencies`) additionally reports 19 moderate advisories in `glob`/`minimatch` under `jest` and `nodemon`.
-- **Known limitations**:
-  - Live MongoDB Atlas verification was not performed in this environment because no `.env` or `MONGODB_URI` is configured; integration tests run against isolated `mongodb-memory-server`.
-  - Standalone MongoDB deployments without replica-set support use an idempotent PO receipt fallback rather than multi-document ACID transactions.
-
-## Verification
+## 15. Testing Instructions
 
 ```bash
-npm test
+npm test            # Run all Jest + Supertest suites (--runInBand)
+npm run test:coverage
 ```
 
-Current verification: `npm test` passes 9 suites and 46 tests, including isolated MongoDB integration tests for authentication, resources, inventory, purchase orders, automated low-stock alerts, and security/sanitization checks.
+Current verification: **9 suites, 46 tests passing** against isolated `mongodb-memory-server`.
+
+## 16. Postman Collection Instructions
+
+1. Import `postman/Inventory-Supplier-API.postman_collection.json` and `postman/Inventory-Supplier-API.postman_environment.json`.
+2. Select the **Inventory & Supplier API (Local)** environment and set `userEmail` / `userPassword` for a valid local account.
+3. Run **Authentication → Login**; the test script automatically saves `authToken` for all subsequent Bearer-authenticated requests.
+4. See [SCREENSHOT_CHECKLIST.md](file:///c:/Project/inventory-supplier-api/docs/SCREENSHOT_CHECKLIST.md) for the submission screenshot checklist.
+
+## 17. Security Considerations & Audit Summary
+
+- Active protections: `helmet`, `cors`, `hpp`, `10kb` body limits, in-place `express-mongo-sanitize` for Express 5, explicit field whitelisting (`pick`) against mass assignment, `express-validator` rules, bcrypt (cost 12), and sanitized 500 error responses.
+- Dependency audit (`npm audit --omit=dev`): **2 critical** advisories in `mongodb@6.20.0` (under `mongoose@8.24.15`: `GHSA-qmhq-mh7j-xr7c`, `GHSA-77w5-j825-v4qm`, `GHSA-c5cf-gf4q-92vj`). Remediating requires upgrading to `mongoose@9.13.6` (a breaking major-version upgrade), which is deferred pending dedicated migration testing.
+
+## 18. Known Limitations
+
+- Live MongoDB Atlas verification was not performed in this environment because no `.env` or `MONGODB_URI` is configured; automated tests use `mongodb-memory-server`.
+- Standalone MongoDB deployments without replica-set support use an idempotent PO receipt fallback rather than multi-document ACID transactions.
+- Unresolved `mongodb@6.20.0` driver advisories under `mongoose@8.24.15` remain documented pending a planned Mongoose 9 migration.

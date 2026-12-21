@@ -10,7 +10,7 @@ Status: complete and verified locally (21 December 2026).
 
 ## Next phase
 
-Phases 1–8 are complete. Remaining external steps: configure a non-production `MONGODB_URI` for live MongoDB Atlas verification and plan a dedicated Mongoose 9 major-version migration.
+Phases 1–9 are complete. Remaining external steps: capture submission screenshots per `docs/SCREENSHOT_CHECKLIST.md`, configure a non-production `MONGODB_URI` for live MongoDB Atlas verification, and plan a dedicated Mongoose 9 major-version migration.
 
 ## Phase 2 — Database connection and Mongoose models
 
@@ -94,3 +94,12 @@ Status: complete and verified against isolated in-memory MongoDB (21 December 20
 - **GitHub setup**:
   - Verified no parent `.git` existed; initialized Git (`main`) in `c:\Project\inventory-supplier-api` with `origin` set to `https://github.com/rkjrohitjaiswal/inventory-supplier-api.git` and `.env` excluded in `.gitignore`.
 - **Verification**: `npm test` passed (9 suites, 46 tests), adding `tests/securityAndAudit.test.js` for NoSQL operator sanitization, mass-assignment prevention, pagination bounds, oversized payloads, and unknown-route handling.
+
+## Phase 9 — Final submission preparation
+
+Status: complete (21 December 2026); ready for submission pending manual screenshot capture and external Atlas verification.
+
+- Added Postman Collection v2.1 (`postman/Inventory-Supplier-API.postman_collection.json`) and environment template (`postman/Inventory-Supplier-API.postman_environment.json`) covering all endpoints, example success/error responses, JWT auto-capture, and test assertions.
+- Updated `README.md` with architecture and database Mermaid diagrams, complete API documentation, role-permission matrix, security audit summary, and known limitations.
+- Added `docs/SCREENSHOT_CHECKLIST.md` for final submission screenshot capture.
+- Final verification: `npm test` passed (9 suites, 46 tests); `npm audit --omit=dev` confirmed 2 critical `mongodb@6.20.0` advisories under `mongoose@8.24.15` (deferred Mongoose 9 breaking upgrade). Live MongoDB Atlas verification remains pending a configured `MONGODB_URI`.
