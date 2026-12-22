@@ -17,7 +17,9 @@
   "jest": {
     "testEnvironment": "node",
     "clearMocks": true,
-    "setupFiles": ["<rootDir>/tests/setup.js"]
+    "setupFiles": [
+      "<rootDir>/tests/setup.js"
+    ]
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
@@ -38,6 +40,7 @@
     "jest": "^30.0.5",
     "mongodb-memory-server": "^10.2.0",
     "nodemon": "^3.1.10",
+    "playwright": "^1.66.1",
     "supertest": "^7.1.3"
   }
 }

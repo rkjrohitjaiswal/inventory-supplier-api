@@ -64,7 +64,8 @@ describe('Mongoose models', () => {
     const order = new PurchaseOrder({
       orderNumber: 'po-1001', supplier: id(), location: id(), createdBy: id(),
       items: [{ product: id(), quantity: 2, unitPrice: 4.5 }], totalAmount: 9,
-      expectedDeliveryDate: new Date('2026-12-22')
+      orderDate: new Date('2026-12-21T00:00:00.000Z'),
+      expectedDeliveryDate: new Date('2026-12-22T00:00:00.000Z')
     });
     await expect(order.validate()).resolves.toBeUndefined();
     expect(order.orderNumber).toBe('PO-1001');

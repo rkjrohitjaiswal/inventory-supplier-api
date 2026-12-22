@@ -15,6 +15,7 @@ const locationRoutes = require('./routes/locationRoutes');
 const inventoryRoutes = require('./routes/inventoryRoutes');
 const purchaseOrderRoutes = require('./routes/purchaseOrderRoutes');
 const stockAlertRoutes = require('./routes/stockAlertRoutes');
+const userRoutes = require('./routes/userRoutes');
 
 const app = express();
 
@@ -43,6 +44,7 @@ app.use('/api/v1/locations', locationRoutes);
 app.use('/api/v1/inventory', inventoryRoutes);
 app.use('/api/v1/purchase-orders', purchaseOrderRoutes);
 app.use('/api/v1/alerts', stockAlertRoutes);
+app.use('/api/v1/users', userRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

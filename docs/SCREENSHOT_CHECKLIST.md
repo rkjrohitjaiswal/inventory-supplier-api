@@ -1,19 +1,21 @@
-# API Submission Screenshot Checklist
+# Submission Screenshot Checklist
 
-Capture these screenshots against a running local or staging instance using Postman and the terminal:
+## Captured React UI Screenshots (`docs/screenshots/`)
 
-- [ ] Successful health endpoint (`GET /api/v1/health`)
-- [ ] Successful user login (`POST /api/v1/auth/login` returning JWT)
-- [ ] Admin authentication (`GET /api/v1/auth/me` with Admin Bearer token)
-- [ ] Product creation (`POST /api/v1/products`)
-- [ ] Supplier creation (`POST /api/v1/suppliers`)
-- [ ] Location creation (`POST /api/v1/locations`)
-- [ ] Inventory creation (`POST /api/v1/inventory`)
-- [ ] Location-wise stock summary (`GET /api/v1/inventory/summary`)
-- [ ] Low-stock detection (`GET /api/v1/inventory/low-stock`)
-- [ ] Purchase-order creation (`POST /api/v1/purchase-orders`)
-- [ ] Purchase-order approval (`PATCH /api/v1/purchase-orders/:id/approve`)
-- [ ] Purchase-order receipt (`PATCH /api/v1/purchase-orders/:id/receive`)
-- [ ] Inventory updated after receipt (`GET /api/v1/inventory/:id`)
-- [ ] Stock alert generation (`GET /api/v1/alerts` and `GET /api/v1/alerts/summary`)
-- [ ] Automated test results (`npm test` terminal output showing 9 suites, 46 tests passing)
+- [x] Admin Dashboard (Desktop): `docs/screenshots/admin/admin-dashboard-desktop.png`
+- [x] Admin User Management (Desktop): `docs/screenshots/admin/users-desktop.png`
+- [x] Manager Dashboard (Desktop): `docs/screenshots/manager/manager-dashboard-desktop.png`
+- [x] Staff Dashboard (Desktop): `docs/screenshots/staff/staff-dashboard-desktop.png`
+- [x] Inventory Overview & Atomic Updates (Desktop): `docs/screenshots/inventory/inventory-desktop.png`
+- [x] Purchase Orders Lifecycle (Desktop): `docs/screenshots/purchase-orders/purchase-orders-desktop.png`
+- [x] Low-Stock Alerts (Desktop): `docs/screenshots/alerts/alerts-desktop.png`
+- [x] Admin Dashboard (Mobile `390x844`): `docs/screenshots/mobile/admin-dashboard-mobile.png`
+- [x] Login Screen (Mobile `390x844`): `docs/screenshots/mobile/login-mobile.png`
+
+## Optional Postman / Terminal Screenshots
+
+- [ ] Postman health check (`GET /api/v1/health`)
+- [ ] Postman login (`POST /api/v1/auth/login`)
+- [ ] Postman location-wise stock summary (`GET /api/v1/inventory/summary`)
+- [ ] Terminal output of `npm test` (`10 suites, 50 tests passing`)
+- [ ] Terminal output of `cd client && npm run build`
